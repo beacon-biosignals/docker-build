@@ -52,6 +52,7 @@ jobs:
 | `cache-mount-ids`    | List of build [cache mount IDs or targets](https://docs.docker.com/reference/dockerfile/#run---mounttypecache) to preserve across builds. By default the IDs are determined from the Dockerfile as specified in `dockerfile`. | No | <pre><code>/var/cache/apt&#10;/var/lib/apt</code></pre> |
 | `use-layer-caching`  | Store Docker layer cache data in the `image-repository` to accelerate image building. These cache images are stored using the "cache-*" tag. Typically, should be enabled but it can be useful to disable for debugging purposes. | No | `false` |
 | `use-mount-caching`  | Store data contained within `--mount=type=cache` in GitHub Actions cache entries such that it can be used between image builds in CI workflows. Typically, should be enabled but it can be useful to disable for debugging purposes. | No | `false` |
+| `pkgs-host`          | Package proxy to get a token for, as described in [Package proxy](#package-proxy). Set to `""` to skip. Defaults to `pkgs.beacon.bio`. | No | `pkgs.beacon.lol` |
 
 ## Outputs
 
@@ -71,3 +72,21 @@ The follow [job permissions](https://docs.github.com/en/actions/using-jobs/assig
 permissions:
   packages: write  # Only required when using the GitHub Container registry: https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry
 ```
+
+## Package proxy
+
+When the job has `id-token: write`, the action exchanges the job's GitHub OIDC token for a
+`pkgs-host` token. The build gets it as two secrets: `pkgs_token` (the token) and `pkgs_auth`
+(an apt `auth.conf` line). Without `id-token: write`, or if the exchange fails, the build runs
+without them.
+
+To fetch apt packages through the proxy on a Beacon base image, add one mount to each `RUN` that
+calls apt:
+
+```dockerfile
+RUN --mount=type=secret,id=pkgs_auth,target=/etc/apt/auth.conf.d/pkgs.conf,required=false \
+    apt-get update && \
+    apt-get install -y --no-install-recommends <packages>
+```
+
+With no secret, nothing is mounted and apt falls back to deb.debian.org.
