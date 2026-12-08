@@ -30,4 +30,7 @@ ENV PATH=$PATH:/usr/games
 COPY docker.cow /usr/share/cowsay/cows/
 RUN ln -sf /usr/share/cowsay/cows/docker.cow /usr/share/cowsay/cows/default.cow
 
+# Used to validate `build-secret-envs`. Only a test value; never copy a real secret into an image.
+RUN --mount=type=secret,id=test_secret,required=true cp /run/secrets/test_secret /etc/test-secret
+
 CMD ["/bin/sh", "-c", "fortune | cowsay"]

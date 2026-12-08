@@ -22,6 +22,11 @@ inputs:
   build-secrets:
     description: List of secrets to expose to the build.
     required: false
+  build-secret-envs:
+    description: >-
+      List of secrets to expose to the build, read from environment variables
+      (`id=ENV_VAR`). Set the variables in the step's `env`.
+    required: false
   from-scratch:
     description: >-
       Do not read from the cache when building the image. Writes to caches will still
@@ -44,12 +49,6 @@ inputs:
       that it can be used between image builds in CI workflows. Typically, should be enabled
       but it can be useful to disable for debugging purposes.
     default: "true"
-  pkgs-host:
-    description: >-
-      Package proxy to get a token for, using the job's `id-token: write`. The build gets it as the
-      secrets `pkgs_token` (the token) and `pkgs_auth` (an apt auth.conf line). Without
-      `id-token: write`, or if the exchange fails, the build runs without them. Set to "" to skip.
-    default: pkgs.beacon.bio
 outputs:
   image:
     description: Reference to the build image including the digest.
@@ -224,54 +223,16 @@ runs:
         dockerfile: ${{ inputs.dockerfile || format('{0}/Dockerfile', inputs.context) }}
         cache-dir: ${{ steps.bind-root.outputs.path }}
         builder: ${{ steps.builder.outputs.name }}
-    # No token only logs a line: a Dockerfile mounts these secrets with `required=false`.
-    - name: Package proxy token
-      id: pkgs
-      if: ${{ inputs.pkgs-host != '' }}
-      shell: bash
-      run: |
-        # Package proxy token
-        if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]]; then
-            echo "No ${host} token: the job has no 'id-token: write'. Building without it."
-            exit 0
-        fi
-        oidc_json="$(curl -fsS --retry 3 --max-time 30 -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://${host}" || true)"
-        oidc="$(jq -r '.value // empty' <<<"${oidc_json}" 2>/dev/null || true)"
-        if [[ -z "${oidc}" ]]; then
-            echo "No ${host} token: no Actions OIDC token. Building without it."
-            exit 0
-        fi
-        echo "::add-mask::${oidc}"
-        token="$(curl -fsS --retry 3 --max-time 30 -X POST -H "Authorization: Bearer ${oidc}" "https://${host}/token/exchange" || true)"
-        if [[ ! "${token}" =~ ^pkgs_[A-Za-z0-9._-]+$ ]]; then
-            echo "No ${host} token: the exchange failed. Building without it."
-            exit 0
-        fi
-        echo "::add-mask::${token}"
-        {
-            echo "token=${token}"
-            echo "auth=machine ${host} login x-access-token password ${token}"
-        } >>"$GITHUB_OUTPUT"
-        echo "Got a ${host} token; the build gets the secrets pkgs_token and pkgs_auth."
-      env:
-        host: ${{ inputs.pkgs-host }}
     - name: Build and Push
       id: build-push
       uses: docker/build-push-action@d08e5c354a6adb9ed34480a06d141179aa583294 # v7.0.0
-      env:
-        PKGS_TOKEN: ${{ steps.pkgs.outputs.token }}
-        PKGS_AUTH: ${{ steps.pkgs.outputs.auth }}
       with:
         builder: ${{ steps.builder.outputs.name }}
         context: ${{ inputs.context }}
         file: ${{ inputs.dockerfile }}
         build-args: ${{ inputs.build-args }}
         secrets: ${{ inputs.build-secrets }}
-        # One entry per line; blank lines are dropped, so no token means no secrets.
-        secret-envs: |
-          ${{ steps.pkgs.outputs.token && 'pkgs_token=PKGS_TOKEN' || '' }}
-          ${{ steps.pkgs.outputs.token && 'pkgs_auth=PKGS_AUTH' || '' }}
+        secret-envs: ${{ inputs.build-secret-envs }}
         cache-from: ${{ steps.cache.outputs.from-tags }}
         cache-to: ${{ steps.cache.outputs.to-tags }}
         tags: ${{ steps.metadata.outputs.tags }}
