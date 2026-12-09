@@ -116,12 +116,16 @@ jobs:
           password: ${{ github.token }}
       - uses: ./
         id: build
+        env:
+          TEST_SECRET: docker-build-test-secret
         with:
           image-repository: ghcr.io/beacon-biosignals/${{ matrix.test.package }}
           context: test
           build-args: |
             DEBIAN_VERSION=12.9
           from-scratch: ${{ matrix.test.from-scratch || 'false' }}
+          build-secret-envs: |
+            test_secret=TEST_SECRET
       - name: Validate image works
         run: |
           docker pull "${{ steps.build.outputs.image }}"
@@ -132,6 +136,8 @@ jobs:
           fi
           debian_version="$(docker run --entrypoint=/bin/cat "${{ steps.build.outputs.image }}" /etc/debian_version)"
           [[ "$debian_version" == "12.9" ]] || exit 2
+          test_secret="$(docker run --entrypoint=/bin/cat "${{ steps.build.outputs.image }}" /etc/test-secret)"
+          [[ "$test_secret" == "docker-build-test-secret" ]] || exit 3
       - name: Layer created at
         id: layer-created
         run: |
@@ -181,6 +187,10 @@ jobs:
       - filter-matrix
       - test
     if: ${{ !cancelled() }}
+    # These permissions are needed to:
+    # - Delete package versions from GHCR
+    permissions:
+      packages: write
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
