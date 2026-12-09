@@ -22,6 +22,11 @@ inputs:
   build-secrets:
     description: List of secrets to expose to the build.
     required: false
+  build-secret-envs:
+    description: >-
+      List of secrets to expose to the build, read from environment variables
+      (`id=ENV_VAR`). Set the variables in the step's `env`.
+    required: false
   from-scratch:
     description: >-
       Do not read from the cache when building the image. Writes to caches will still
@@ -227,6 +232,7 @@ runs:
         file: ${{ inputs.dockerfile }}
         build-args: ${{ inputs.build-args }}
         secrets: ${{ inputs.build-secrets }}
+        secret-envs: ${{ inputs.build-secret-envs }}
         cache-from: ${{ steps.cache.outputs.from-tags }}
         cache-to: ${{ steps.cache.outputs.to-tags }}
         tags: ${{ steps.metadata.outputs.tags }}
