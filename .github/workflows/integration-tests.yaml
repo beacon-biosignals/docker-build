@@ -187,7 +187,10 @@ jobs:
       - filter-matrix
       - test
     if: ${{ !cancelled() }}
-    permissions: {}
+    # These permissions are needed to:
+    # - Delete package versions from GHCR
+    permissions:
+      packages: write
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
